@@ -1,0 +1,493 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  password      String
+
+  otp           String?   // Mã OTP 
+  otpExpires    DateTime? // Thời gian hết hạn của OTP
+  
+  emailVerified DateTime?
+  image         String?
+  role          String    @default("MENTEE") // Changed from enum
+  department    String? // Khoa
+  major         String? // Chuyên ngành
+  year          Int? // Năm học (cho sinh viên)
+  bio           String? // Giới thiệu
+  achievements  String? // Changed from String[] - stored as JSON string
+
+
+  // Mentor specific fields
+  mentorProfile MentorProfile?
+
+  // Connection relationships
+  // As a mentee
+  menteeConnections MenteeConnection[] @relation("AsMentee")
+  // As a mentor
+  mentorConnections MenteeConnection[] @relation("AsMentor")
+
+  // Social features
+  posts     Post[]
+  comments  Comment[]
+  reactions Reaction[]
+
+  // Reviews (back-relations)
+  givenReviews    Review[] @relation("ReviewReviewer")
+  receivedReviews Review[] @relation("ReviewMentor")
+
+  // MentorFeedback (back-relations)
+  mentorFeedbacksAsMentor  MentorFeedback[] @relation("FeedbackByMentor")
+  mentorFeedbacksAsMentee  MentorFeedback[] @relation("FeedbackForMentee")
+
+  // Chat features
+  ownedServers    ChatServer[]   @relation("ServerOwner")
+  memberOfServers ServerMember[]
+  messages        Message[]
+  receivedInvitations ServerInvitation[] @relation("InvitedUser")
+  sentInvitations     ServerInvitation[] @relation("InvitedBy")
+
+  recordings Recording[]
+
+  // NEW: Calendar & Analytics features
+  createdEvents      CalendarEvent[] @relation("EventCreator")
+  assignedEvents     EventAssignment[]
+  notifications      Notification[]
+  progressRecords    ProgressRecord[]
+  analyticsViews     AnalyticsView[]
+
+  chatConversations ChatConversation[]
+
+  // Course registration & submission features
+  courseRegistrations CourseRegistration[]
+  submissions         Submission[]
+  scheduleChanges     ScheduleChange[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model MentorProfile {
+  id            String   @id @default(cuid())
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId        String   @unique
+  rating        Float    @default(0)
+  totalReviews  Int      @default(0)
+  expertise     String?  // Changed from String[] - stored as JSON string
+  maxMentees    Int      @default(5)
+  availableDays String?  // Changed from String[] - stored as JSON string
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model MenteeConnection {
+  id       String @id @default(cuid())
+  mentee   User   @relation("AsMentee", fields: [menteeId], references: [id])
+  menteeId String
+  mentor   User   @relation("AsMentor", fields: [mentorId], references: [id])
+  mentorId String
+  status   String @default("PENDING") // Changed from enum
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([menteeId, mentorId])
+}
+
+// NEW: Calendar Event System
+model CalendarEvent {
+  id          String    @id @default(cuid())
+  title       String
+  description String?
+  startTime   DateTime
+  endTime     DateTime
+  type        String    @default("PERSONAL") // Changed from enum
+  priority    String    @default("MEDIUM") // Changed from enum
+  location    String?
+  isCompleted Boolean   @default(false)
+  
+  creator     User      @relation("EventCreator", fields: [creatorId], references: [id])
+  creatorId   String
+  
+  assignments EventAssignment[]
+  reminders   EventReminder[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model EventAssignment {
+  id      String        @id @default(cuid())
+  event   CalendarEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  eventId String
+  user    User          @relation(fields: [userId], references: [id])
+  userId  String
+  status  String        @default("PENDING") // Changed from enum
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([eventId, userId])
+}
+
+model EventReminder {
+  id            String        @id @default(cuid())
+  event         CalendarEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  eventId       String
+  reminderTime  DateTime
+  message       String?
+  isActive      Boolean       @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// NEW: Enhanced Notification System
+model Notification {
+  id       String  @id @default(cuid())
+  type     String  // Changed from enum
+  title    String
+  content  String
+  data     String? // Changed from Json - stored as JSON string
+  isRead   Boolean @default(false)
+  
+  user     User    @relation(fields: [userId], references: [id])
+  userId   String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// NEW: Progress Tracking System
+model ProgressRecord {
+  id          String      @id @default(cuid())
+  mentee      User        @relation(fields: [menteeId], references: [id])
+  menteeId    String
+  category    String      // e.g., "coding", "communication", "project_management"
+  subcategory String?     // e.g., "javascript", "presentation_skills"
+  score       Float       // 0-100 scale
+  maxScore    Float       @default(100)
+  notes       String?
+  attachments String?     // Changed from String[] - stored as JSON string
+  
+  // Metadata for tracking
+  recordedBy  String      // User ID of who recorded this (usually mentor)
+  recordType  String      @default("MANUAL") // Changed from enum
+  tags        String?     // Changed from String[] - stored as JSON string
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// NEW: Analytics Views for Dashboard
+model AnalyticsView {
+  id         String   @id @default(cuid())
+  user       User     @relation(fields: [userId], references: [id])
+  userId     String
+  viewType   String   // Changed from enum
+  filters    String?  // Changed from Json - stored as JSON string
+  chartType  String   // "line", "bar", "pie", "area", etc.
+  isDefault  Boolean  @default(false)
+  position   Int      @default(0) // For ordering in dashboard
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// Existing models remain the same...
+model Post {
+  id        String     @id @default(cuid())
+  content   String
+  images    String?    // Changed from String[] - stored as JSON string
+  published Boolean    @default(true)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  author    User       @relation(fields: [authorId], references: [id])
+  authorId  String
+  comments  Comment[]
+  reactions Reaction[]
+}
+
+model Comment {
+  id        String   @id @default(cuid())
+  content   String
+  createdAt DateTime @default(now())
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  postId    String
+  author    User     @relation(fields: [authorId], references: [id])
+  authorId  String
+}
+
+model Reaction {
+  id        String   @id @default(cuid())
+  type      String   // Changed from enum
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  postId    String
+  user      User     @relation(fields: [userId], references: [id])
+  userId    String
+  createdAt DateTime @default(now())
+
+  @@unique([postId, userId])
+}
+
+model Review {
+  id         String   @id @default(cuid())
+  reviewer   User     @relation("ReviewReviewer", fields: [reviewerId], references: [id])
+  reviewerId String
+  mentor     User     @relation("ReviewMentor", fields: [mentorId], references: [id])
+  mentorId   String
+  rating     Int
+  comment    String?
+  createdAt  DateTime @default(now())
+}
+
+model MentorFeedback {
+  id        String   @id @default(cuid())
+  mentor    User     @relation("FeedbackByMentor", fields: [mentorId], references: [id])
+  mentorId  String
+  mentee    User     @relation("FeedbackForMentee", fields: [menteeId], references: [id])
+  menteeId  String
+  score     Int?
+  comment   String?
+  createdAt DateTime @default(now())
+}
+
+// Chat Models
+model ChatServer {
+  id          String         @id @default(cuid())
+  name        String
+  description String?
+  image       String?
+  owner       User           @relation("ServerOwner", fields: [ownerId], references: [id])
+  ownerId     String
+  members     ServerMember[]
+  channels    Channel[]
+  invitations ServerInvitation[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model ServerInvitation {
+  id        String     @id @default(cuid())
+  server    ChatServer @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  serverId  String
+  
+  invitedUser   User   @relation("InvitedUser", fields: [invitedUserId], references: [id])
+  invitedUserId String
+  
+  invitedBy   User   @relation("InvitedBy", fields: [invitedById], references: [id])
+  invitedById String
+  
+  status    String   @default("PENDING") // Changed from enum
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([serverId, invitedUserId])
+}
+
+model ServerMember {
+  id       String     @id @default(cuid())
+  server   ChatServer @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  serverId String
+  user     User       @relation(fields: [userId], references: [id])
+  userId   String
+  role     String     @default("MEMBER") // Changed from enum
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([serverId, userId])
+}
+
+model Channel {
+  id          String      @id @default(cuid())
+  name        String
+  type        String      // Changed from enum
+  description String?
+  server      ChatServer  @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  serverId    String
+  messages    Message[]
+  recordings  Recording[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([serverId, name])
+}
+
+model Message {
+  id        String  @id @default(cuid())
+  content   String
+  type      String  @default("TEXT") // Changed from enum
+  author    User    @relation(fields: [authorId], references: [id])
+  authorId  String
+  channel   Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  channelId String
+  files     File[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model File {
+  id        String   @id @default(cuid())
+  name      String
+  url       String
+  type      String   // Changed from enum
+  size      Int
+  message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  messageId String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model ChatConversation {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String?
+  messages  ChatMessage[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model ChatMessage {
+  id             String           @id @default(cuid())
+  conversationId String
+  conversation   ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role           String           // 'user' | 'assistant' | 'system'
+  content        String
+  createdAt      DateTime         @default(now())
+}
+
+model Recording {
+  id          String  @id @default(cuid())
+  title       String
+  description String?
+  url         String
+  duration    Int
+  thumbnail   String?
+  channel     Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  channelId   String
+  recorder    User    @relation(fields: [recorderId], references: [id])
+  recorderId  String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// Course Management Models
+model Course {
+  id              String   @id @default(cuid())
+  code            String   @unique // Mã môn học (e.g., "CS101")
+  name            String   // Tên môn học
+  description     String?
+  credits         Int      // Số tín chỉ
+  department      String   // Khoa
+  instructor      String   // Giảng viên
+  maxStudents     Int      @default(50) // Số lượng sinh viên tối đa
+  currentStudents Int      @default(0) // Số lượng sinh viên hiện tại
+  
+  // Schedule info
+  schedule        String   // Lịch học (e.g., "T2, T4: 7:00-9:00")
+  room            String?  // Phòng học
+  startDate       DateTime
+  endDate         DateTime
+  
+  status          String   @default("OPEN") // Changed from enum
+  
+  registrations   CourseRegistration[]
+  assignments     Assignment[]
+  scheduleChanges ScheduleChange[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model CourseRegistration {
+  id         String   @id @default(cuid())
+  student    User     @relation(fields: [studentId], references: [id])
+  studentId  String
+  course     Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  courseId   String
+  status     String   @default("PENDING") // Changed from enum
+  grade      Float?   // Điểm số (0-10)
+  attendance Int      @default(0) // Số buổi đã tham gia
+  notes      String?  // Ghi chú
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([studentId, courseId])
+}
+
+model Assignment {
+  id          String   @id @default(cuid())
+  course      Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  courseId    String
+  title       String
+  description String
+  dueDate     DateTime
+  maxScore    Float    @default(100)
+  fileUrl     String?  // Link file đề bài
+  
+  submissions Submission[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Submission {
+  id           String   @id @default(cuid())
+  assignment   Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  assignmentId String
+  student      User     @relation(fields: [studentId], references: [id])
+  studentId    String
+  
+  content      String?  // Nội dung bài làm
+  fileUrl      String?  // Link file nộp bài
+  score        Float?   // Điểm số
+  feedback     String?  // Nhận xét của giảng viên
+  status       String   @default("SUBMITTED") // Changed from enum
+  
+  submittedAt  DateTime @default(now())
+  gradedAt     DateTime? // Thời điểm chấm điểm
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([assignmentId, studentId])
+}
+
+model ScheduleChange {
+  id           String   @id @default(cuid())
+  course       Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  courseId     String
+  requestedBy  User     @relation(fields: [requesterId], references: [id])
+  requesterId  String
+  
+  currentSchedule String // Lịch hiện tại
+  newSchedule     String // Lịch mới đề xuất
+  currentRoom     String? // Phòng hiện tại
+  newRoom         String? // Phòng mới đề xuất
+  reason          String  // Lý do đổi lịch
+  
+  status       String   @default("PENDING") // Changed from enum
+  approvedBy   String?  // User ID người phê duyệt
+  approvedAt   DateTime?
+  rejectedReason String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
